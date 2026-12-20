@@ -1165,6 +1165,22 @@ mod tests {
     }
 
     #[test]
+    fn settings_sidebar_row_metrics_keep_a_minimum_gap_when_the_window_shrinks() {
+        // 窗口调矮时行间距不能被压到 0，避免左侧菜单项挤在一起（#598）。
+        for available_height in [450.0, 500.0, 600.0, 700.0, 900.0] {
+            for rows in [1usize, 4, 8, 12, 16] {
+                let (row_h, row_gap) = settings_sidebar_row_metrics(available_height, rows);
+                assert!((20.0..=32.0).contains(&row_h), "row_h 应在 20..=32：{available_height},{rows} -> {row_h}");
+                assert!(row_gap >= SETTINGS_SIDEBAR_MIN_GAP - 1e-6, "row_gap 不应低于下限：{available_height},{rows} -> {row_gap}");
+            }
+        }
+        // 窗口足够高时，行高与间距接近上限，行为与原来一致。
+        let (row_h, row_gap) = settings_sidebar_row_metrics(900.0, 4);
+        assert!(row_h > 30.0, "row_h={row_h}");
+        assert!(row_gap > 2.5, "row_gap={row_gap}");
+    }
+
+    #[test]
     fn settings_search_terms_match_their_own_subpages() {
         use crate::locale::{set, Language};
         for (language, terms) in [
@@ -2636,6 +2652,15 @@ fn settings_search_row(
     } else { response }
 }
 
+/// 设置窗口左侧栏的行高与行间距。
+/// 行间距保留下限，窗口调矮时菜单项不会被挤到一起（见 #598）。
+const SETTINGS_SIDEBAR_MIN_GAP: f32 = 2.0;
+fn settings_sidebar_row_metrics(available_height: f32, rows: usize) -> (f32, f32) {
+    let per=(available_height-80.0)/rows.max(1) as f32;
+    let row_h=(per-6.0).clamp(20.0,32.0);
+    let row_gap=(per-3.0-row_h).clamp(SETTINGS_SIDEBAR_MIN_GAP,3.0);
+    (row_h,row_gap)
+}
 fn settings_sidebar_row(
     ui: &mut egui::Ui, name: &str, icon: egui::ImageSource<'static>, row_h: f32,
     selected: bool, wireless: bool, plugin: Option<&str>,
@@ -3313,9 +3338,7 @@ impl App {
                 let plugin_rows=plugin_pages.iter().filter(|(id,_)|!self.plugins.status_page_settings_hidden(id)).count();
                 #[cfg(not(feature="sdk-js"))]
                 let plugin_rows=0;
-                let per=(ui.available_height()-80.0)/(builtin_rows+plugin_rows) as f32;
-                let row_h=(per-6.0).clamp(20.0,32.0);
-                let row_gap=(per-3.0-row_h).clamp(0.0,3.0);
+                let (row_h,row_gap)=settings_sidebar_row_metrics(ui.available_height(),builtin_rows+plugin_rows);
                 let (main, bottom) = groups.split_at(groups.len()-SETTINGS_BOTTOM_ROWS);
                 let (general, features) = main.split_at(4);
                 let builtin_order = self.settings.page_order;
